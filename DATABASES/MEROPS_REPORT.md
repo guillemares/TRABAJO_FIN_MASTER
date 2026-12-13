@@ -9,6 +9,7 @@ This report documents the changes made while preparing the MEROPS data for a pep
 - MEROPS archive: [meropsweb121.tar.gz](./MEROPS/meropsweb121.tar.gz)
 - Generated tables: [tables](./MEROPS/tables)
 - Processing notebook: [treat_databases.ipynb](./SCRIPTS/treat_databases.ipynb)
+- Peptidase-inhibitor workflow: [peptidase_inhibitor_workflow.ipynb](./SCRIPTS/peptidase_inhibitor_workflow.ipynb)
 - Notebook figures: [figures](./figures)
 
 ## Database relationships
@@ -249,6 +250,26 @@ The current MEROPS column is `Ki`, not `Kd`. They are different measurements: do
 
 The complex table contains reported interactions, not a complete screen of tested and non-tested pairs. Missing Ki does not mean “non-inhibitor,” and an absent peptidase-inhibitor pair is not a valid negative label by itself. With only known positive interactions, a calibrated inhibition probability cannot be learned as an ordinary supervised binary classifier.
 
+### Why MEROPS does not provide biological negative pairs
+
+The MEROPS peptidase-inhibitor complex table is a **curated collection of reported interactions**, not a matrix of all peptidase/inhibitor combinations tested in experiments. Therefore:
+
+- A row with an empty Ki is still a reported interaction; it means the Ki value is not supplied in that row.
+- A peptidase-inhibitor pair absent from this table is **unknown**. It may never have been tested, or the result may not have been reported or curated.
+- “Negative data” in the classification sense means pairs experimentally tested and reported as non-inhibitory. This is different from a negative numerical Ki value; Ki concentrations should be positive.
+
+Consequently, do not label all missing pairs as non-inhibitors. Doing so would create false negatives and likely encode database/study bias (well-studied peptidases and inhibitor families are overrepresented). The absence of non-inhibitor records is a limitation of the source labels, not a reason to synthesize biological negatives from unobserved combinations.
+
+### Workarounds for the missing negative class
+
+1. **Recommended first model: potency among reported inhibitors.** Use curated, measured Ki values to predict or rank pKi among known inhibitor pairs. This is a regression/ranking question; it does not claim that a pair outside the observed data is inactive.
+2. **Potency categories, if useful:** define “stronger/weaker” only among measured inhibitor records using a justified threshold, assay-compatible values, and explicit handling of ranges/censoring. This predicts potency class among known/reported inhibitors, not inhibitor versus non-inhibitor status.
+3. **Positive-unlabeled (PU) learning:** treat MEROPS positives as positive and absent pairs as unlabeled. PU estimates depend on assumptions about how positives were selected and how likely unobserved interactions are; report this as exploratory ranking/triage, not a validated probability of inhibition. Evaluate with independent measured data if possible.
+4. **Curate experimental negatives externally:** search papers, assay databases, or targeted experiments for pairs that were actually tested and reported as non-inhibitory. Store the assay, construct, conditions, threshold/detection limit, and provenance. A small, well-documented set is more useful than many assumed negatives.
+5. **Synthetic structural decoys:** use alternative poses or failed docking/co-folding designs to train or test a *pose/interface plausibility* model. These are structural decoys, not biological non-inhibitors, and must not be used as if they were experimentally measured negatives for inhibition probability.
+
+For any eventual inhibitor/non-inhibitor classifier, keep verified negatives, known positives, and unlabeled pairs as distinct statuses. Compare against sequence-only baselines, split by peptidase and inhibitor homology groups, and evaluate on experimentally labeled test pairs. Random pair-row splits can leak the same proteins or close homologues across train and test.
+
 ### 2. Curate the modeling table and the protein constructs
 
 Use the 1,389-row sequence-joined file as a starting point, not as 1,389 independent structures or exact assay constructs. Keep an assay-level table (original Ki text, reference, organism/construct if available, units, and censoring) separate from a fold-level table. Deduplicate co-folding jobs by the actual sequence pair and construct boundaries, while retaining multiple measurements as separate observations.
@@ -257,22 +278,35 @@ For each side, verify the sequence ID and whether the selected representative co
 
 The current parser converts 1,579 Ki values for plotting and leaves 60 present values unparsed. Before using these as model labels, manually review units, ranges, censored inequalities, assay types, and duplicate/conflicting reports. For regression, use only measurements with interpretable concentration units and document how ranges are handled; do not silently substitute their plotted midpoint as an exact label.
 
+The new [peptidase-inhibitor workflow notebook](./SCRIPTS/peptidase_inhibitor_workflow.ipynb) applies a stricter, sequence-paired curation pass. In the 1,389 sequence-paired records it classifies 508 as exact unit-bearing Ki values (and makes these available as pKi), 5 as ranges, 5 as censored, 10 as unparsed, and 861 as missing. Only the 508 exact values are used as direct pKi labels by that notebook; this is a first-pass parse and still needs assay/provenance review.
+
+Before deduplication, the notebook slices each stored source sequence using its MEROPS start/end coordinates as one-based, inclusive positions. It retains each full source sequence, the cropped construct, and a construct-status field. Rows with missing coordinates fall back to the full sequence and are flagged; invalid/out-of-range coordinates are excluded rather than silently cropped. After this step, 1,377 of 1,389 records have two non-empty valid constructs, corresponding to 1,340 unique construct-pair jobs. The notebook writes a 30-row, family-diverse draft manifest to [boltz2_pilot_manifest_draft.csv](./MEROPS/results/boltz2_pilot_manifest_draft.csv). This is a review queue, not a list of jobs already run through Boltz-2. The coordinate convention and resulting constructs still require biological review, especially for signal peptides, propeptides, and disulfide-bonded inhibitors.
+
 ### 3. Establish an exact-complex structural benchmark
 
 Use `seq_pdb.csv` to find candidate structures, then inspect the PDB entries and chains. Confirm that the peptidase and inhibitor are present together in the same experimentally resolved complex, that both chains match the intended sequences, and that the observed construct represents the relevant binding state. The current counts of 537 peptidase and 202 inhibitor PDB mappings are entity-level coverage only, not a count of co-complexes.
 
 For exact co-complex examples, compare Boltz-2 predictions with the experimental structure after sequence alignment. Evaluate interface recovery and pose agreement (for example, interface contacts and interface RMSD), not confidence scores alone. A predicted high-confidence pose is not experimental evidence of inhibition.
 
+The workflow notebook also streams `alternative_id.csv` in chunks and joins the unique MEROPS sequence IDs to `seq_pdb.csv`. The construct-aware scan found 543 shared PDB-chain mapping combinations across 33 construct-pair jobs. These are **candidate mappings**, not all experimentally observed complexes: sequence-to-PDB matches may be homologous, and the same protein can map to multiple chains in one entry.
+
+Two candidates in the current draft pilot have been reviewed at the chain/entry level and are likely exact co-complex references, pending final construct alignment:
+
+- Pair `e702634d5fde9cb9`: [PDB 1CA0](https://www.rcsb.org/structure/1CA0), chain B (chymotrypsin) with chain D (the APP/Kunitz inhibitor domain); both table-to-chain mappings report 100% identity.
+- Pair `cc5fb672163e03a4`: [PDB 1SR5](https://www.rcsb.org/structure/1SR5), chain C (thrombin) with chain A (antithrombin); both mappings report 100% identity. The entry also includes heparin and the thrombin chain is anhydrothrombin, so interpret it as a structural reference with that experimental context.
+
+The earlier `1NL6` candidate has been rejected: its A/B chains are both cathepsin K, and the MEROPS peptidase and inhibitor sides resolve to the same CATK_HUMAN sequence/accession. It is not a peptidase–protein-inhibitor co-complex. It remains in the candidate review CSV with an explicit rejection status, but same-accession and same-sequence-ID mappings are excluded from pilot candidate selection. Other shared mappings remain unreviewed and must not be treated as positives or controls without checking sequence alignment, molecule/entity identity, and biological assembly.
+
 ### 4. Run a small, stratified Boltz-2 pilot — not all rows
 
-Do **not** co-fold all 6,483 source rows yet. Many rows do not have both preferred sequences, and multiple records can reuse the same sequence pair. First select a manageable pilot (for example, 20–50 unique, sequence-resolved pairs) stratified across:
+Do **not** co-fold all 6,483 source rows yet. Many rows do not have both preferred sequences, and multiple records can reuse the same construct pair. First inspect the 30-pair draft and the two likely exact-complex references above, then select a manageable pilot (for example, 20–50 unique, sequence-resolved pairs) stratified across:
 
 - peptidase and inhibitor families, including both common and less represented groups;
 - peptide versus larger protein inhibitors and sequence/construct lengths;
 - numeric Ki availability; and
 - whether an exact experimental co-complex is available for validation.
 
-Include known co-complexes as positive structural controls and a few challenging families, then run replicate seeds for a subset to assess pose stability. Compare full-length versus biologically justified mature-domain constructs where uncertain. Use the Boltz-2 structure output to test feasibility, active-site placement, interface quality, confidence, runtime, and failure modes before scaling.
+If manual review confirms exact co-complexes, include them as positive structural controls and add a few challenging families; run replicate seeds for a subset to assess pose stability. If none of the candidates is an exact co-complex, do not call homolog mappings controls—first find exact complexes externally or use a clearly labeled exploratory pilot with that limitation. Compare full-length versus biologically justified mature-domain constructs where uncertain. Use the Boltz-2 structure output to test feasibility, active-site placement, interface quality, confidence, runtime, and failure modes before scaling.
 
 Boltz2ESI is a useful *design precedent*: it uses MSA-guided co-folding to localize an enzyme pocket, followed by an MSA-free local refold, and combines local structural features with evolutionary and molecular context. Its task is enzyme–small-molecule substrate compatibility, however, not peptide/protein inhibitor potency. The two-stage idea should therefore be benchmarked for these protein/peptide pairs rather than transferred as a validated recipe.
 

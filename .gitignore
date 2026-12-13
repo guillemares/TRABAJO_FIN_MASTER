@@ -5,6 +5,9 @@ DATABASES/MEROPS/tables/*.parquet
 DATABASES/MEROPS/meropsweb121.tar.gz
 DATABASES/SCRIPTS/.env
 MEMORIA_ESCRITA/estructura.txt
+BIBLIOGRAPHY/
+BIBLIOGRAPHY/*
+.github/*
 
 # Exclude specific files from being ignored
 !DATABASES/MEROPS/tables/catalogo_merops.csv
