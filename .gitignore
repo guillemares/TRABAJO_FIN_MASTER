@@ -8,6 +8,7 @@ MEMORIA_ESCRITA/estructura.txt
 BIBLIOGRAPHY/
 BIBLIOGRAPHY/*
 .github/*
+DATABASES/MEROPS/results/
 
 # Exclude specific files from being ignored
 !DATABASES/MEROPS/tables/catalogo_merops.csv

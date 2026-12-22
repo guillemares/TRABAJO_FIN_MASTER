@@ -62,25 +62,140 @@ con el objetivo de identificar péptidos con potencial terapéutico frente a inf
 ######
 
 2. Metodología
+2.1. Preparación y relaciones de las tablas MEROPS
 
+Este apartado adapta y resume en español el informe de procesamiento de MEROPS (10 de diciembre de 2026), consolidando la información repetida y aclarando las diferencias entre registros, pares de secuencias, constructos y estructuras. Los archivos generados y los cuadernos de análisis se conservan en `DATABASES/`.
 
+La tabla central, `peptidase_inhibitor_complex.csv`, contiene los códigos MEROPS de la peptidasa y del inhibidor, el valor textual de Ki y la referencia. La relación con las secuencias se reconstruye mediante `domain.csv` (`code` y `sequence_id`) y `sequence.csv` (`sequence_id` y secuencia). `alternative_id.csv` permite asociar identificadores alternativos, como UniProt, y `seq_pdb.csv` conecta accesiones UniProt con identificadores PDB. No todos los códigos MEROPS tienen una secuencia asociada ni todos los registros tienen una estructura.
 
+La tabla compacta [peptidase_inhibitor_sequences.csv](../DATABASES/MEROPS/tables/peptidase_inhibitor_sequences.csv) reúne 1.389 registros para los que se pudo construir un par de secuencias. Incluye el identificador del complejo; los códigos, identificadores de secuencia, secuencias completas y nombres de proteína de ambas partes; las coordenadas inicial y final de cada dominio; el texto original de Ki y la referencia. Para cada código se seleccionó una secuencia representante: se prefiere la secuencia holotipo y, si no está disponible, se escoge de forma determinista el primer identificador al ordenar alfabéticamente. Es una elección práctica para el análisis, no una prueba de que esa secuencia sea exactamente el constructo experimental.
 
+La tabla original `peptidase_inhibitor_complex.csv` contiene 6.483 filas e identificadores de complejo únicos, 991 códigos distintos de peptidasa, 1.674 códigos no vacíos de inhibidor, 1.639 valores de Ki no vacíos y 4.844 filas sin Ki. En `domain.csv` hay correspondencia para 894 de los 991 códigos de peptidasa y para 477 de los 1.674 códigos de inhibidor. En 5.094 filas de complejos falta la correspondencia de al menos una de las dos partes; esto explica que la tabla con secuencias tenga 1.389 filas y no las 6.483 de origen.
 
+La tabla `sequence.csv` tiene 1.256.053 filas, ocupa aproximadamente 2,9 GB en CSV y 1,4 GB en Parquet. No debe cargarse completa en memoria: el cuaderno la procesa por bloques y conserva solo los identificadores necesarios. En una comprobación intermedia del mapeo completo de dominios se encontraron 159.447 identificadores de secuencia únicos; esta cifra no es el número de secuencias de la tabla compacta final, que selecciona un representante por código.
 
+Los códigos MEROPS también se agruparon por el prefijo anterior al primer punto (por ejemplo, `S01.001` → `S01`). Los prefijos son una agrupación por familia de MEROPS, no un resultado nuevo de similitud de secuencia; además, no siempre tienen tres caracteres (`XT01` y `LI25`, por ejemplo). En las 6.483 filas hay 991 códigos de peptidasa repartidos en 169 prefijos familiares. Para inhibidores hay 6.127 códigos válidos en las filas, 356 códigos ausentes, 1.674 códigos distintos y 124 prefijos familiares. Se observaron 703 combinaciones de familias de peptidasa e inhibidor cuando ambos códigos estaban presentes. Las más frecuentes fueron S01–J01 (305 registros), S01–I04 (217), M10–J04 (193), C01–I25 (141) y A02–J05 (139). Son recuentos de registros, no de estructuras ni de ensayos independientes.
 
+Las familias de peptidasas con más registros fueron S01 (1.549 filas; 145 códigos distintos), C01 (770; 94) y M10 (418; 35). Para inhibidores fueron J04 (654; 162), J01 (461; 201) y J10 (444; 95). La matriz de familias muestra dónde se concentran los registros; una celda vacía no significa que la pareja se ensayara y no interaccionara.
 
+Figuras de distribución familiar y de combinaciones observadas:
 
+![Códigos distintos y registros por familia MEROPS](../DATABASES/figures/merops_family_distributions.png)
 
+![Recuento de registros por pareja de familias](../DATABASES/figures/merops_family_pair_heatmap.png)
 
+2.2. Estructura de las interacciones y cobertura de secuencia/PDB
 
+La tabla de complejos representa una red bipartita: cada fila conecta una peptidasa con un inhibidor, y cualquiera de ellos puede aparecer con varios compañeros. En los datos de origen, 345 peptidasas aparecen con un solo inhibidor y 646 con más de uno; una peptidasa llega a tener 257 inhibidores asociados. Por el lado de los inhibidores, 968 aparecen con una sola peptidasa y 706 con más de una; un inhibidor llega a tener 240 peptidasas asociadas. Estos recuentos corresponden a códigos presentes en la tabla de complejos, no al subconjunto posterior de Ki exacto.
 
+El cuaderno incluye histogramas de número de compañeros, gráficos de una frente a múltiples parejas y gráficos de las 15 entidades con más compañeros:
 
+![Distribución del número de compañeros](../DATABASES/figures/partner_count_distributions.png)
 
+![Entidades con uno o varios compañeros](../DATABASES/figures/single_vs_multiple_partners.png)
 
+![Peptidasas e inhibidores con más compañeros](../DATABASES/figures/top_partner_counts.png)
 
+En las 1.389 filas de la tabla compacta, 537 peptidasas y 202 inhibidores tienen alguna correspondencia PDB; 852 peptidasas y 1.187 inhibidores no la tienen. La tabla `seq_pdb.csv` contiene unas 48.417 correspondencias. Esta cobertura indica presencia de una entidad relacionada mediante UniProt, no que la peptidasa y el inhibidor estén juntos en el mismo complejo experimental. Un código PDB puede corresponder a un homólogo o a otra cadena.
 
+![Cobertura de correspondencias entre pares de secuencias](../DATABASES/figures/sequence_pair_mapping_coverage.png)
 
+![Cobertura PDB de peptidasas e inhibidores](../DATABASES/figures/pdb_mapping_coverage.png)
+
+El cuaderno `treat_databases.ipynb` incorpora la construcción de pares de secuencia, el análisis y las gráficas de disponibilidad y distribución de Ki, cobertura de secuencias/PDB, número de compañeros, prefijos familiares y matriz de familias.
+
+2.3. Ki, alcance de las etiquetas y ausencia de negativos
+
+El campo disponible es Ki, no Kd: son magnitudes experimentales distintas y no deben renombrarse ni convertirse una en otra sin justificación. Los valores originales son texto y pueden adoptar formatos como `5 nM`, `0.6 fM`, `100,000 pM`, `0.2-0.4 nM` o incluso una unidad sin número. El parser exploratorio reconoce unidades y alias frecuentes, separadores de miles y rangos. De los 1.639 valores no vacíos, 1.579 se pudieron convertir a molar para elaborar gráficas y 60 quedaron sin interpretar. Algunos textos no interpretados son límites censurados (`<` o `>`); otros carecen de unidad, están mal formados o son ambiguos. Se conserva siempre el texto fuente. El punto medio geométrico de un rango se utiliza únicamente para visualizar, nunca como etiqueta exacta de entrenamiento.
+
+![Disponibilidad y parseabilidad de Ki](../DATABASES/figures/ki_availability.png)
+
+![Distribución de valores de Ki convertidos a concentración molar](../DATABASES/figures/ki_numeric_distribution.png)
+
+En la tabla con secuencias emparejadas, el cuaderno de curación más estricto clasifica los 1.389 registros en 508 valores exactos con unidad, 5 rangos, 5 valores censurados, 10 no interpretados y 861 sin Ki. Solo los 508 exactos se convierten directamente en pKi (`-log10(Ki [M])`) en esta primera pasada; todavía requieren revisar el ensayo y su procedencia. La exportación [exact_ki_peptidase_inhibitor_sequences.csv](../DATABASES/MEROPS/results/exact_ki_peptidase_inhibitor_sequences.csv) conserva el texto original, Ki en molar, pKi, secuencias fuente, constructos derivados de coordenadas, códigos e identificadores MEROPS, referencias y una marca de usabilidad del constructo.
+
+Los 508 registros son mediciones, no 508 parejas distintas. Hay 503 registros con coordenadas válidas para construir ambas cadenas, que corresponden a 488 parejas únicas de constructos. Cinco registros tienen coordenadas no utilizables o fuera de rango: se conservan con sus secuencias originales y una marca explícita, pero no deben enviarse a plegamiento hasta resolver el constructo. Diez parejas tienen mediciones repetidas (15 mediciones adicionales); los diez grupos presentan valores pKi diferentes. Deben conservarse las mediciones y referencias, sin promediarlas silenciosamente. En las 488 parejas hay 117 constructos de peptidasa y 178 de inhibidor; 67 constructos de peptidasa aparecen con más de un inhibidor y 103 constructos inhibidores con más de una peptidasa. Las secuencias únicas están disponibles en [FASTA de peptidasas](../DATABASES/MEROPS/results/peptidase_exact_ki_unique_constructs.fasta) y [FASTA de inhibidores](../DATABASES/MEROPS/results/inhibitor_exact_ki_unique_constructs.fasta).
+
+MEROPS es una colección curada de interacciones comunicadas, no una matriz de todas las parejas ensayadas. Una fila con Ki vacío sigue siendo una interacción registrada: solo falta el valor de Ki. Una pareja ausente de la tabla es desconocida; pudo no ensayarse o no publicarse. Un negativo biológico exige una pareja ensayada y comunicada como no inhibidora. No se deben etiquetar como no inhibidoras todas las parejas ausentes ni los Ki ausentes: eso generaría falsos negativos y sesgo hacia las familias más estudiadas. Las concentraciones Ki son positivas; “negativo” aquí se refiere a la clase de actividad, no a un Ki numérico negativo.
+
+Por tanto, el primer objetivo defendible es regresión o clasificación ordinal de potencia entre interacciones notificadas, usando Ki curados y pKi, no un clasificador binario de inhibidor frente a no inhibidor. Si se crean categorías de potencia, el umbral debe justificarse y deben manejarse explícitamente rangos, censura y condiciones de ensayo. El aprendizaje positivo-no etiquetado puede servir para priorizar parejas, pero depende de supuestos sobre cómo se seleccionaron los positivos y no produce por sí solo probabilidades validadas de inhibición. Para entrenar un clasificador biológico hacen falta negativos experimentales externos o nuevos ensayos, con constructos, condiciones, límites de detección y procedencia documentados.
+
+Los decoys estructurales —por ejemplo, poses alternativas o geometrías de interfaz poco plausibles— pueden servir para entrenar o evaluar un sistema que clasifique plausibilidad de poses. No son negativos biológicos y no deben usarse como si fueran mediciones de no inhibición. Elegir poses Boltz-2 con ipTM/pTM alto frente a bajo tampoco crea las clases experimentales: pTM estima confianza estructural global e ipTM, cuando está disponible, confianza en la disposición de la interfaz. Ninguna de las dos métricas es un ensayo de unión ni una etiqueta calibrada de actividad.
+
+2.4. Representantes de secuencia y selección de constructos
+
+La tabla derivada `peptidase_inhibitor_sequences.csv` asigna a cada código MEROPS una secuencia representante y un intervalo de inicio/fin. La selección de un representante no significa que MEROPS solo contenga una variante biológica o isoforma. El recorte es una porción de esa secuencia, delimitada por las coordenadas de MEROPS, no una secuencia alternativa elegida para cada interacción. Antes de deduplicar, el cuaderno aplica las coordenadas como posiciones de inicio y final inclusivas, numeradas desde 1; guarda la secuencia completa, el constructo recortado y el estado de validez. Si faltan coordenadas, conserva la secuencia completa y marca el caso; si son inválidas o exceden la longitud, no recorta silenciosamente.
+
+Tras este paso, 1.377 de los 1.389 registros tienen dos constructos no vacíos válidos, equivalentes a 1.340 trabajos únicos de plegamiento por pareja. Se creó un manifiesto preliminar de 30 parejas diversas por familia, [boltz2_pilot_manifest_draft.csv](../DATABASES/MEROPS/results/boltz2_pilot_manifest_draft.csv), como lista de revisión y no como trabajos ya ejecutados. La convención de coordenadas y los constructos requieren revisión biológica, en particular para péptidos señal, propéptidos y proteínas con puentes disulfuro.
+
+Un ejemplo es la peptidasa `C01.001` (`PAPA_CARPA`), presente en 60 registros emparejados. En la tabla curada, todos esos registros comparten la misma secuencia almacenada y el intervalo 134–345. MEROPS `domain.sql` especifica ese intervalo. UniProt P00784 anota los residuos 1–18 como péptido señal, 19–133 como propéptido de activación y 134–345 como papaina madura ([UniProt P00784](https://rest.uniprot.org/uniprotkb/P00784.txt)). Por ello, 134–345 es un constructo inicial biológicamente motivado para estudiar la enzima madura con su inhibidor; no implica que las regiones previas carezcan siempre de función. Si se estudiara el plegamiento de pro-papaina o la activación del zimógeno, el propéptido sería relevante. El constructo del ensayo podría diferir del representante MEROPS y debe contrastarse con la referencia o con los métodos experimentales.
+
+El recorte de papaina tiene 212 residuos. Su posición 1 corresponde a la posición 134 de la secuencia completa; por tanto, los residuos activos 158, 292 y 308 de UniProt se corresponden con las posiciones 25, 159 y 175 del constructo. Este desplazamiento debe conservarse al mapear anotaciones catalíticas, distancias de interfaz o cadenas PDB. En general, antes de plegar se deben comprobar los dominios maduros, bucles inhibidores, puentes disulfuro, extremos y procesamiento conocido; no se deben incluir automáticamente péptidos señal, propéptidos largos o dominios no relacionados.
+
+2.5. Análisis de secuencias y uso de MSA
+
+Conviene distinguir dos usos de los alineamientos múltiples (MSA):
+
+1. Como entrada para Boltz-2: generar un MSA por cada constructo de cadena único y reutilizarlo en todos los complejos donde aparece. Para las parejas exactas de Ki son como máximo 117 búsquedas para peptidasas y 178 para inhibidores (295 en total), no una búsqueda distinta para cada una de las 488 parejas. Se recomienda comenzar con búsquedas independientes por cadena; el MSA emparejado no está justificado automáticamente porque puede desconocerse la especie o el contexto de emparejamiento biológico. La secuencia de consulta del MSA debe coincidir exactamente con el constructo enviado a Boltz-2. Deben guardarse el A3M original y la procedencia de la búsqueda y la base de datos. En un piloto pequeño y emparejado se compararán ejecuciones con y sin MSA suministrado, registrando tiempo, calidad y concordancia con complejos experimentales disponibles.
+2. Para descubrir patrones biológicos: no alinear juntos todos los inhibidores asociados a una peptidasa si no son homólogos. Un MSA solo es interpretable cuando las posiciones alineadas tienen correspondencia evolutiva. Primero se agruparán los inhibidores por familia MEROPS o por clúster de similitud de secuencia y se alinearán grupos coherentes; después se analizarán conservación por posición, entropía, logotipos y motivos específicos. Cuando la anotación lo permita, se estudiarán sitios reactivos o bucles de unión. Se aplicará la misma precaución a las peptidasas: alineamientos dentro de familias o clústeres, no un único alineamiento indiscriminado de todas.
+
+Para una visión general de todos los pares se pueden calcular descriptores que no requieren alineamiento: longitud, composición de aminoácidos, carga/carga neta o pI, hidropatía, contenido aromático y de cisteína y, en péptidos cortos cuando sea pertinente, momento hidrofóbico o complejidad de secuencia. Las familias asociadas pueden resumirse en una matriz de calor o una red bipartita. Estos análisis pueden relacionar patrones y descriptores con pKi dentro de interacciones notificadas, pero sin negativos ensayados no establecen reglas generales de unión frente a no unión.
+
+El servicio que no recibe un MSA personalizado podría seguir realizando búsquedas internas; omitirlo en la solicitud no equivale necesariamente a desactivar toda búsqueda. Debe comprobarse el comportamiento del servicio utilizado. Boltz2ESI es un precedente metodológico para probar co-plegamiento guiado por MSA, localización de un bolsillo enzimático y refinamiento local sin MSA, pero estudia compatibilidad enzima–molécula pequeña y no valida esa receta para la potencia de inhibidores proteicos o peptídicos.
+
+2.6. Ruta de co-plegamiento y análisis estructural
+
+No se recomienda co-plegar ahora las 6.483 filas originales: muchas no tienen las dos secuencias y hay reutilización de constructos. Primero se revisarán el manifiesto preliminar y los posibles complejos experimentales; después se seleccionará un piloto manejable, por ejemplo, 20–50 parejas únicas con secuencias, estratificadas por familias frecuentes y menos representadas, longitud y tipo de inhibidor, disponibilidad de Ki numérico y existencia de un complejo experimental exacto. Si se confirma un complejo exacto, puede usarse como control estructural positivo para evaluar recuperación de la pose; una correspondencia homóloga no debe presentarse como control exacto. Para una parte del piloto se pueden repetir semillas y comparar constructos completos frente a dominios maduros cuando haya incertidumbre. Se registrarán factibilidad, colocación de la interfaz, confianza, tiempo de ejecución y fallos antes de escalar.
+
+Las búsquedas constructo-aware del cuaderno encontraron 543 combinaciones de correspondencia entre cadenas PDB compartidas en 33 trabajos de parejas de constructos. Son candidatos, no 543 complejos observados: una correspondencia de secuencia puede ser homóloga y una proteína puede mapear a varias cadenas de una misma entrada. La revisión identificó dos referencias posiblemente exactas, pendientes de alineamiento final de constructos y no incluidas en el manifiesto piloto actualizado:
+
+- [PDB 1CA0](https://www.rcsb.org/structure/1CA0): cadena B, quimotripsina, con cadena D, dominio inhibidor APP/Kunitz; los mapeos de la tabla a las cadenas indican identidad del 100 %.
+- [PDB 1SR5](https://www.rcsb.org/structure/1SR5): cadena C, trombina, con cadena A, antitrombina; los mapeos indican identidad del 100 %. La entrada también incluye heparina y la trombina es anhidrotrombina, por lo que ese contexto experimental debe tenerse en cuenta.
+
+Se rechazó el candidato anterior 1NL6: sus cadenas A y B son ambas catepsina K y las partes MEROPS de peptidasa e inhibidor se resuelven a la misma secuencia/accesión CATK_HUMAN. No es un complejo peptidasa–inhibidor proteico. El candidato conserva un estado de rechazo explícito en el CSV de revisión; las coincidencias con la misma accesión o secuencia se excluyen de la selección piloto. Los demás mapeos compartidos están sin revisar y no deben tratarse como positivos o controles sin comprobar alineamiento, identidad de molécula/entidad y ensamblaje biológico.
+
+Para los inhibidores peptídicos o proteicos habituales, ambas partes deben representarse en Boltz-2 como cadenas poliméricas de proteína. Convertir un péptido largo a SMILES no es un atajo validado para esta tarea. SMILES o CCD corresponde a ligandos pequeños, o a péptidos químicamente modificados si la química y la pregunta lo justifican. La salida de afinidad integrada de Boltz-2 tampoco debe interpretarse como Ki o Kd de estas parejas: el modelo de afinidad se desarrolló para otro tipo de datos y de interacción. Aquí Boltz-2 se emplea principalmente como generador de estructuras candidatas y el predictor de potencia debe entrenarse y calibrarse con las etiquetas pertinentes.
+
+La ausencia de un complejo experimental exacto no obliga a descartar una pareja con Ki ni impide un análisis exploratorio de características y pKi. Si se usan modelos predichos como aproximación a estructuras reales desconocidas, debe declararse como hipótesis no validada, medir la calidad frente a los ejemplos experimentales disponibles e incorporar confianza, variabilidad entre muestras y fallos del modelo al análisis. Una pose predicha no es verdad estructural.
+
+En las estructuras aceptadas se extraerán características interpretables: contactos y área de interfaz, puentes de hidrógeno, puentes salinos, contactos hidrofóbicos, choques, confianza de interfaz y distancias/orientación respecto de residuos catalíticos. La localización no debe filtrarse con una regla obligatoria de sitio activo: algunos inhibidores se unen alostéricamente. Se anotará automáticamente la proximidad al sitio catalítico y se clasificará el sitio propuesto como activo, próximo al activo, alostérico respaldado, otra superficie o incierto. La ausencia de solapamiento con el sitio activo no demuestra por sí sola alosterismo; para afirmarlo se necesita evidencia estructural, mutacional o funcional externa. La ubicación será una característica o una alerta de revisión, no una etiqueta de unión.
+
+Se mantendrán separados los descriptores geométricos/de interfaz —contactos, área enterrada, choques y puentes de hidrógeno— de las estimaciones de energía física. No son energías libres ni mediciones directas de Ki/Kd. Los cálculos de energía, más costosos y dependientes del protocolo, se reservarán para una comparación exploratoria posterior. Como modelos de referencia se compararán: (i) características de familia/secuencia, (ii) características de interfaz y (iii) combinación de secuencia y estructura. La primera evaluación será regresión o ranking de pKi curado entre positivos notificados.
+
+2.7. Validación, escalado y aplicación de los artículos de referencia
+
+Las divisiones de entrenamiento y prueba deben agruparse por clústeres o familias de secuencia de peptidasas e inhibidores, no hacerse al azar por filas. Así se reduce la filtración de homólogos cercanos y parejas repetidas. Si el objetivo es generalizar a familias no vistas, se añadirá una prueba estricta dejando familias completas fuera. Para regresión se informarán, por ejemplo, MAE y correlación de Spearman; para clasificación solo con negativos experimentales, AUROC, AUPRC, MCC y calibración. Todo modelo estructural se comparará con una línea base de secuencia. Se conservarán en resultados los fallos y exclusiones del plegamiento, pues informan sobre la cobertura y fiabilidad del método.
+
+La secuencia de trabajo propuesta es: curar y documentar Ki y constructos; realizar un piloto pequeño y cronometrado de co-plegamiento; comprobar la recuperación de complejos experimentales disponibles; extraer automáticamente características de interfaz y sitio; analizar su asociación exploratoria con pKi; fijar la validación agrupada; y solo entonces ampliar el plegamiento a parejas únicas con secuencia. La reutilización de secuencias y las diez parejas con valores repetidos diferentes hacen especialmente importante evitar divisiones aleatorias y mantener separadas las mediciones de ensayo y los trabajos estructurales.
+
+Los artículos de referencia apoyan decisiones distintas, pero no validan directamente todo este proyecto:
+
+- El preprint [Boltz2ESI](../BIBLIOGRAPHY/2026.07.30.741672v1.full.pdf) respalda explorar co-plegamiento y características locales/evolutivas en compatibilidad enzima–sustrato. No valida predicción de probabilidad de inhibición ni de Ki/Kd para inhibidores proteicos.
+- El artículo [CLIMBS](../BIBLIOGRAPHY/ci6c00126.pdf) ([DOI](https://doi.org/10.1021/acs.jcim.6c00126)) ofrece un ejemplo de clasificación estructural centrada en interfaces y estructuras negativas sintéticas. Su tarea con carbohidratos y sus negativos de diseños fallidos no deben reutilizarse como negativos biológicos de peptidasa–inhibidor sin validación independiente.
+- El artículo de [Boltz-2](https://pmc.ncbi.nlm.nih.gov/articles/PMC12262699/) es pertinente para generar estructuras de complejos y entender su módulo de afinidad para moléculas pequeñas; esa salida no sustituye Ki ni Kd en este conjunto.
+- La clasificación de familias y clanes de [MEROPS](https://www.ebi.ac.uk/merops/index.shtml) sirve para estratificar el análisis y organizar futuras comparaciones de similitud.
+
+La conclusión operativa es iniciar un piloto pequeño, diverso por familias y limitado a parejas con secuencia, entre las 488 parejas únicas con Ki exacto y constructos utilizables. Después se extraerán características de interfaz y se analizará su asociación con pKi. Los complejos experimentales disponibles son controles de validación útiles, pero no son requisito para cada pareja. El alcance resultante es potencia entre inhibidores notificados; no permite inferir que las parejas ausentes de MEROPS no inhiban.
+
+Notas de revisión y aclaraciones para la versión final:
+
+- No confundir los 1.579 valores de Ki convertibles para gráficas —algunos proceden de rangos tratados con un punto medio solo para visualización— con los 508 Ki exactos de la tabla emparejada que se usan como etiquetas pKi en la primera pasada.
+- No confundir los 508 registros de ensayo con las 488 parejas únicas de constructos, ni con las 1.340 parejas únicas de todo el subconjunto con constructos válidos. Son conjuntos y unidades de análisis diferentes.
+- Las cifras de cobertura PDB por entidad y las 543 correspondencias candidatas no equivalen a complejos peptidasa–inhibidor experimentales. 1CA0 y 1SR5 siguen siendo candidatos de validación hasta completar la alineación de constructos; 1NL6 está rechazado.
+- Los límites 134–345 de papaina son el intervalo de dominio/constructo seleccionado en la tabla y concuerdan con la anotación de papaina madura de UniProt; no demuestran que todos los ensayos usaran exactamente ese constructo.
+- El manifiesto de 30 filas es una lista preliminar de revisión, no una tanda ya ejecutada ni un conjunto de 30 controles positivos confirmados.
+- Los prefijos de familia MEROPS no deben describirse como clústeres de similitud de secuencia. La similitud se analizará después, dentro de grupos biológicamente coherentes.
+- La introducción de este documento plantea AMPs, proteasas bacterianas y clasificación de inhibidores/no inhibidores. El conjunto MEROPS aquí caracterizado abarca interacciones notificadas más amplias y no aporta una clase completa de negativos ensayados. La correspondencia entre ese objetivo inicial y el análisis actual de potencia entre inhibidores debe resolverse explícitamente en el planteamiento final; no se ha cambiado la introducción para preservar el texto solicitado.
+
+### Cálculo de MSA para las peptidasas
+
+- Se generará un MSA por cada constructo de peptidasa único, usando la secuencia completa del constructo como consulta.
+He usado un clúster propio de CPUs enviar jobs al ColabFold server y generar los MSA
+y la búsqueda de templates para cada peptidasa. Para saber la "feasibility" computacional
+de ejecutar >100 MSAs, he hecho un test con 9 proteasas aleatorias y he medido el tiempo
+de ejecución: 15 min 47 segs. Por tanto, siendo que este es un proceso que ha llevado poco tiempo (en
+comparación de lo que conlleva el cofolding), no es un paso crítico del workflow, y he lanzado
+los 117 proteasas.
 
 
 
