@@ -9,7 +9,11 @@ BIBLIOGRAPHY/
 BIBLIOGRAPHY/*
 .github/*
 DATABASES/MEROPS/results/
+RESULTS/
+RESULTS/MSA
 
 # Exclude specific files from being ignored
 !DATABASES/MEROPS/tables/catalogo_merops.csv
 !DATABASES/MEROPS/tables/peptidase_inhibitor_sequences.csv
+!RESULTS/MSA/small-scale-test.fasta
+!RESULTS/MSA/peptidase_exact_ki_unique_constructs.fasta
