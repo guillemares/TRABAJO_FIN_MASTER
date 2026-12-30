@@ -1,6 +1,19 @@
+# Ignore the following files and directories
 DATABASES/MEROPS/meropsweb121/*
 DATABASES/MEROPS/tables/*.csv
 DATABASES/MEROPS/tables/*.parquet
-!DATABASES/MEROPS/tables/catalogo_merops.csv
 DATABASES/MEROPS/meropsweb121.tar.gz
 DATABASES/SCRIPTS/.env
+MEMORIA_ESCRITA/estructura.txt
+BIBLIOGRAPHY/
+BIBLIOGRAPHY/*
+.github/*
+DATABASES/MEROPS/results/
+RESULTS/
+RESULTS/MSA
+
+# Exclude specific files from being ignored
+!DATABASES/MEROPS/tables/catalogo_merops.csv
+!DATABASES/MEROPS/tables/peptidase_inhibitor_sequences.csv
+!RESULTS/MSA/small-scale-test.fasta
+!RESULTS/MSA/peptidase_exact_ki_unique_constructs.fasta
